@@ -25,13 +25,13 @@
 <header><h1>麻雀選考会 成績集計</h1><p>最大12人・各試合2〜3卓　／　30,000点返し</p></header>
 <main><p id="save" role="status"></p><details><summary>大会設定・選手名</summary><div class="controls"><label>配給原点 <select id="start"><option value="25000">25,000点（オカ20）</option><option value="30000">30,000点（オカなし）</option></select></label></div><div class="names" id="names"></div></details>
 <h2>対局結果の入力</h2><div class="controls"><button id="undo" disabled>元に戻す</button><button id="addRound">試合を追加</button><button id="removeRound">最終戦を集計対象から外す</button></div><nav id="rounds" aria-label="対局を選択"></nav><div class="controls"><label>この試合の卓数 <select id="tableCount"><option value="3">3卓（12人）</option><option value="2">2卓（8人）</option></select></label><button type="button" id="shuffle">卓組みをシャッフル</button><span id="shuffleNote"></span></div><p id="bench"></p><p>選手欄で2人の席を交換できます。入力済みの持ち点は席に残ります。</p><p>終局時の持ち点を100点単位で入力してください。供託は大会ルールに従って精算してください。</p><div id="tables" class="grid"></div>
-<section><h2>通算成績</h2><p id="progress"></p><div class="scroll"><table><thead><tr><th>順位</th><th>選手</th><th>半荘数</th><th>素点</th><th>順位点</th><th>オカ</th><th>合計pt</th><th>平均pt</th></tr></thead><tbody id="board"></tbody></table></div></section>
-<details><summary>計算方法・同点の扱い</summary><p>素点は（終了時持ち点 − 30,000）÷ 1,000。順位点は1着から順に +15、+5、−5、−15。25,000点持ちの場合はトップにオカ20ptを加算します。</p><p>卓内同点は該当順位の順位点を均等に分け、同点トップはオカも均分します。端数は集計後の表示で小数第2位まで丸めます。通算同点は同順位です。順位は合計pt順です。休みの試合は出場数に含めず、平均ptは集計済みの出場試合だけで計算します。卓数や試合数を減らした場合、対象外の席の記録は保持され、元に戻すと再集計されます。</p></details></main>
+<section><h2>通算成績</h2><label>選考方式 <select id="rankingMode"><option value="equal">試合数をそろえる（合計pt順）</option><option value="average">試合数が異なる（平均pt順）</option></select></label><p id="participation"></p><p id="progress"></p><div class="scroll"><table><thead><tr><th>順位</th><th>選手</th><th>半荘数</th><th>素点</th><th>順位点</th><th>オカ</th><th>合計pt</th><th>平均pt</th></tr></thead><tbody id="board"></tbody></table></div></section>
+<details><summary>計算方法・同点の扱い</summary><p>素点は（終了時持ち点 − 30,000）÷ 1,000。順位点は1着から順に +15、+5、−5、−15。25,000点持ちの場合はトップにオカ20ptを加算します。</p><p>卓内同点は該当順位の順位点を均等に分け、同点トップはオカも均分します。端数は集計後の表示で小数第2位まで丸めます。通算同点は同順位です。同数方式は合計pt順で、全卓終了時に出場者の試合数がそろうと確定します。不同数方式は平均pt順で、表示を丸める前の値で比較します。休みの試合は出場数に含めず、平均ptは集計済みの出場試合だけで計算します。卓数や試合数を減らした場合、対象外の席の記録は保持され、元に戻すと再集計されます。</p></details></main>
 <script>
 const schedule=['ABCDEFGHIJKL','ADGKBHIJCEFL','DEJLBCGKAFHI','DEGIHJKCABFL','CGILDFJBAEHK','BGHLCEJADFIK'];
 const ids=[...'ABCDEFGHIJKL'], key='mahjong-selection-v1';
 const el=id=>document.getElementById(id);
-const state={roundCount:3,start:25000,names:{},scores:{},layouts:{},round:0};
+const state={rankingMode:"equal",roundCount:3,start:25000,names:{},scores:{},layouts:{},round:0};
 function isOrder(order){
  return typeof order==='string' && [...order].sort().join('')===ids.join('');
 }
@@ -53,6 +53,7 @@ try {
  }
  const count=saved.roundCount ?? saved.days;
  if (Number.isSafeInteger(count) && count>0) state.roundCount=count;
+ if(saved.rankingMode==="average")state.rankingMode="average";
  if ([25000,30000].includes(saved.start)) state.start=saved.start;
  if (Number.isInteger(saved.round) && saved.round>=0 && saved.round<state.roundCount) state.round=saved.round;
  for (const id of ids) {
@@ -218,6 +219,7 @@ function refresh(){
  el('shuffle').disabled=locked;
  el('shuffleNote').textContent=locked?'点数入力済みのため、この試合はシャッフルできません。':'この試合の出場者だけを組み替えます。';
  const totals=Object.fromEntries(ids.map(id=>[id,{id,count:0,base:0,uma:0,oka:0,total:0}]));
+ const scheduled=Object.fromEntries(ids.map(id=>[id,0]));
  let complete=0, expected=0;
  for(let r=0;r<state.roundCount;r++)groups(r).forEach((g,t)=>{
  expected++;
@@ -225,16 +227,26 @@ function refresh(){
  if(r===round)el('msg'+t).textContent=result.message;
  if(result.rows)complete++;
  [...g].forEach((id,i)=>{
+ scheduled[id]++;
  const s=result.rows?.[i];
  if(r===round){el('pt'+id).textContent=s?fmt(s.total):'—';el('rank'+id).textContent=s?s.rank:'—'}
  if(s){totals[id].count++;for(const field of ['base','uma','oka','total'])totals[id][field]+=s[field]}
  });
  });
- el('progress').textContent=(complete===expected?'最終結果':'暫定結果')+'　集計済み '+complete+' / '+expected+' 卓';
+ const equal=state.rankingMode==='equal';
+ const active=ids.filter(id=>scheduled[id]>0);
+ const maxCount=Math.max(...active.map(id=>scheduled[id]));
+ const short=active.filter(id=>scheduled[id]<maxCount);
+ el('rankingMode').value=state.rankingMode;
+ el('participation').textContent=equal && short.length
+  ? '現在の卓組みでは出場予定数がそろいません。最多の'+maxCount+'試合まで '+short.map(id=>playerName(id)+'（あと'+(maxCount-scheduled[id])+'試合）').join('、')
+  : equal ? '出場予定は'+active.length+'人、各'+maxCount+'試合です。' : '出場者を平均pt順に表示します。未出場の選手は順位対象外です。';
+ el('progress').textContent=(complete===expected && (!equal || short.length===0)?'最終結果':'暫定結果')+'　集計済み '+complete+' / '+expected+' 卓';
  const board=el('board');board.replaceChildren();
- const played=Object.values(totals).filter(p=>p.count).sort((a,b)=>b.total-a.total);
+ const compare=(a,b)=>equal ? b.total-a.total : b.total*a.count-a.total*b.count;
+ const played=Object.values(totals).filter(p=>p.count).sort(compare);
  for(const p of [...played,...Object.values(totals).filter(p=>!p.count)]){
- const tr=board.insertRow();[p.count?played.findIndex(x=>x.total===p.total)+1:'—',playerName(p.id),p.count,...['base','uma','oka','total'].map(k=>p.count?fmt(p[k]):'—'),p.count?fmt(p.total/p.count):'—'].forEach(v=>cell(tr,v));
+ const tr=board.insertRow();[p.count?played.findIndex(x=>compare(x,p)===0)+1:'—',playerName(p.id),p.count,...['base','uma','oka','total'].map(k=>p.count?fmt(p[k]):'—'),p.count?fmt(p.total/p.count):'—'].forEach(v=>cell(tr,v));
  }
 }
 function render(){
@@ -254,6 +266,13 @@ function render(){
  const input=document.createElement('input');input.type='text';input.inputMode='text';input.setAttribute('aria-label',playerName(id)+'の持ち点');const k=round+'-'+id;bindTextEdit(input,state.scores,k,'第'+(round+1)+'戦 '+id+'の点数',refresh);tr.insertCell().append(input);tr.insertCell().id='rank'+id;tr.insertCell().id='pt'+id}
  });refresh();
 }
+el('rankingMode').onchange=()=>{
+ const mode=el('rankingMode').value;
+ if(mode===state.rankingMode)return;
+ remember('選考方式');
+ state.rankingMode=mode;
+ save();refresh();
+};
 el('addRound').onclick=()=>{
  remember('試合の追加');
  round=state.round=state.roundCount++;
