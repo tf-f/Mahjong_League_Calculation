@@ -1,265 +1,95 @@
-<!doctype html>
-<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>麻雀選考会｜成績集計</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#20392f;font:16px/1.55 "Hiragino Sans","Inter",sans-serif}main{max-width:1080px;padding:24px;margin:auto}header{background:#163d32;color:#fff;padding:24px max(24px,calc((100vw - 1032px)/2))}h1{margin:0;font-size:clamp(25px,4vw,38px)}h2{font-size:21px}header p{margin:4px 0;color:#deede4}section,details,article{background:white;border:1px solid #d6dfd6;border-radius:12px;padding:16px;margin:14px 0}summary{cursor:pointer;font-weight:bold}select,input,button{font:inherit;padding:6px;border:1px solid #a8b6ab;border-radius:5px;background:white;color:inherit}input{width:100%;min-width:0}button{cursor:pointer}button:disabled{opacity:.55;cursor:default}button[aria-pressed=true]{background:#17674d;color:white}nav,.controls,.names{display:flex;flex-wrap:wrap;gap:8px}.controls{margin:14px 0}.names label{width:140px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}article{margin:0}h3{margin:0 0 6px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:6px 3px;text-align:right;border-bottom:1px solid #e5eae5}th{font-size:13px;color:#53695b}th:first-child,td:first-child{text-align:left}td:first-child{overflow-wrap:anywhere}article select{max-width:120px;width:100%}article input{max-width:105px}article p,#progress{font-size:14px}#save{font-size:13px}output{color:#924523}.scroll{overflow:auto}
-</style>
-<header><h1>麻雀選考会 成績集計</h1><p>最大12人・各試合2〜3卓　／　30,000点返し</p></header>
-<main><p id="save" role="status"></p><details><summary>大会設定・選手名</summary><div class="controls"><label>配給原点 <select id="start"><option value="25000">25,000点（オカ20）</option><option value="30000">30,000点（オカなし）</option></select></label></div><div class="names" id="names"></div></details>
-<h2>対局結果の入力</h2><div class="controls"><button id="undo" disabled>元に戻す</button><button id="addRound">試合を追加</button><button id="removeRound">最終戦を集計対象から外す</button></div><nav id="rounds" aria-label="対局を選択"></nav><div class="controls"><label>この試合の卓数 <select id="tableCount"><option value="3">3卓（12人）</option><option value="2">2卓（8人）</option></select></label><button type="button" id="shuffle">卓組みをシャッフル</button><span id="shuffleNote"></span></div><p id="bench"></p><p>選手欄で2人の席を交換できます。入力済みの持ち点は席に残ります。</p><p>終局時の持ち点を100点単位で入力してください。供託は大会ルールに従って精算してください。</p><div id="tables" class="grid"></div>
-<section><h2>通算成績</h2><p id="progress"></p><div class="scroll"><table><thead><tr><th>順位</th><th>選手</th><th>半荘数</th><th>素点</th><th>順位点</th><th>オカ</th><th>合計pt</th><th>平均pt</th></tr></thead><tbody id="board"></tbody></table></div></section>
-<details><summary>計算方法・同点の扱い</summary><p>素点は（終了時持ち点 − 30,000）÷ 1,000。順位点は1着から順に +15、+5、−5、−15。25,000点持ちの場合はトップにオカ20ptを加算します。</p><p>卓内同点は該当順位の順位点を均等に分け、同点トップはオカも均分します。端数は集計後の表示で小数第2位まで丸めます。通算同点は同順位です。順位は合計pt順です。休みの試合は出場数に含めず、平均ptは集計済みの出場試合だけで計算します。卓数や試合数を減らした場合、対象外の席の記録は保持され、元に戻すと再集計されます。</p></details></main>
-<script>
-const schedule=['ABCDEFGHIJKL','ADGKBHIJCEFL','DEJLBCGKAFHI','DEGIHJKCABFL','CGILDFJBAEHK','BGHLCEJADFIK'];
-const ids=[...'ABCDEFGHIJKL'], key='mahjong-selection-v1';
-const el=id=>document.getElementById(id);
-const state={roundCount:3,start:25000,names:{},scores:{},layouts:{},round:0};
-function isOrder(order){
- return typeof order==='string' && [...order].sort().join('')===ids.join('');
-}
-const storageUnavailable='ブラウザ内の自動保存が利用できません。ページを閉じると未保存の変更が失われます。';
-function savedTime(value){
- const date=new Date(value);
- return typeof value==='string' && Number.isFinite(date.getTime()) ? date.toLocaleString('ja-JP') : '';
-}
-let lastStored;
-let unreadable=false;
-const conflictMessage='別のタブなどで保存データが変更されました。この画面の変更は未保存です。必要な入力を控え、再読み込みしてください。';
-try {
- lastStored=localStorage.getItem(key) ?? null;
- const raw=lastStored;
- const saved=raw===null ? {} : JSON.parse(raw);
- if(raw!==null && (!saved || typeof saved!=='object' || Array.isArray(saved) ||
-    !Number.isSafeInteger(saved.roundCount ?? saved.days) || (saved.roundCount ?? saved.days)<1)){
-  throw new Error('大会データの形式が不正です');
- }
- const count=saved.roundCount ?? saved.days;
- if (Number.isSafeInteger(count) && count>0) state.roundCount=count;
- if ([25000,30000].includes(saved.start)) state.start=saved.start;
- if (Number.isInteger(saved.round) && saved.round>=0 && saved.round<state.roundCount) state.round=saved.round;
- for (const id of ids) {
-  if (typeof saved.names?.[id]==='string') state.names[id]=saved.names[id];
- }
- for(const [r,layout] of Object.entries(saved.layouts || {})){
-  if (/^(0|[1-9][0-9]*)$/.test(r) && isOrder(layout?.order) && [2,3].includes(layout.tables)) state.layouts[r]=layout;
- }
- for(const [k,value] of Object.entries(saved.scores || {})){
-  if (/^[0-9]+-[A-L]$/.test(k) && (typeof value==='string' || Number.isSafeInteger(value))) state.scores[k]=String(value);
- }
- if(raw!==null){
-  const time=savedTime(saved.savedAt);
-  el('save').textContent='前回のデータを復元しました。'+(time?' 最終保存 '+time:'');
- }else{
-  el('save').textContent='ブラウザ内の自動保存が有効です。入力後、ここに保存時刻を表示します。';
- }
- try{
-  const probe=key+'-write-check';
-  localStorage.setItem(probe,'1');
-  localStorage.removeItem(probe);
- }catch{
-  el('save').textContent=(raw!==null?'前回のデータを復元しました。 ':'')+storageUnavailable;
- }
-} catch {
- unreadable=typeof lastStored==='string';
- el('save').textContent=unreadable?'以前の保存データを読み込めません。次の保存時に元データを退避します。':storageUnavailable;
-}
-let round=state.round;
-const undoStack=[];
-const nameFields=new Map();
-function updateUndoButton(){
- const last=undoStack[undoStack.length-1];
- el('undo').disabled=!last;
- el('undo').textContent=last?'元に戻す（'+last.label+'）':'元に戻す';
-}
-function remember(label){
- undoStack.push({label,snapshot:JSON.stringify(state)});
- const oldest=undoStack.length>100 ? undoStack.shift() : null;
- updateUndoButton();
- return oldest;
-}
-function bindTextEdit(input,values,id,label,redraw){
- let editing=false, original='', oldest=null;
- input.value=values[id]??'';
- input.oninput=()=>{
-  if(input.value===(values[id]??''))return;
-  if(!editing){
-   original=values[id]??'';
-   oldest=remember(label);
-   editing=true;
-  }
-  values[id]=input.value;
-  if(input.value===original){
-   undoStack.pop();
-   if(oldest)undoStack.unshift(oldest);
-   oldest=null;
-   editing=false;
-   updateUndoButton();
-  }
-  save();
-  redraw();
- };
- input.onblur=()=>{editing=false};
-}
-el('undo').onclick=()=>{
- const previous=undoStack.pop();
- if(!previous)return;
- Object.assign(state,JSON.parse(previous.snapshot));
- round=state.round;
- el('start').value=state.start;
- for(const [id,input] of nameFields)bindTextEdit(input,state.names,id,'選手名 '+id,render);
- updateUndoButton();
- save();
- render();
-};
-function save(){
- const savedAt=new Date().toISOString();
- try{
-  const current=localStorage.getItem(key) ?? null;
-  if(current!==lastStored && !(lastStored===undefined && current===null)){
-   el('save').textContent=conflictMessage;
-   return;
-  }
-  if(unreadable){
-   localStorage.setItem(key+'-recovery-'+savedAt,lastStored);
-   unreadable=false;
-  }
-  const serialized=JSON.stringify({...state,savedAt});
-  localStorage.setItem(key,serialized);
-  lastStored=serialized;
-  el('save').textContent='このブラウザに自動保存済み　'+savedTime(savedAt);
- }catch{
-  el('save').textContent=storageUnavailable;
- }
-}
-function playerName(id){const label=state.names[id]?.trim();return label ? id+'・'+label : id}
-function layout(r){
- return state.layouts[r] ?? {order:schedule[r % schedule.length],tables:3};
-}
-function groups(r){
- const {order,tables}=layout(r);
- return order.slice(0,tables*4).match(/.{4}/g);
-}
-function hasActiveScores(){
- return groups(round).some(group=>[...group].some(id=>Boolean(state.scores[round+'-'+id])));
-}
-function tableSignature(order){
- return order.match(/.{4}/g).map(group=>[...group].sort().join('')).sort().join('|');
-}
-el('shuffle').onclick=()=>{
- if(hasActiveScores())return;
- const current=layout(round);
- const active=current.order.slice(0,current.tables*4);
- const previous=tableSignature(active);
- let next;
- do{
-  const players=[...active];
-  for(let i=players.length-1;i>0;i--){
-   const j=Math.floor(Math.random()*(i+1));
-   [players[i],players[j]]=[players[j],players[i]];
-  }
-  next=players.join('');
- }while(tableSignature(next)===previous);
- remember('第'+(round+1)+'戦のシャッフル');
- state.layouts[round]={...current,order:next+current.order.slice(active.length)};
- save();render();
-};
-function exchangePlayers(first,second){
- if(first===second)return;
- remember('第'+(round+1)+'戦の席交換');
- const current=layout(round);
- const order=[...current.order];
- const i=order.indexOf(first), j=order.indexOf(second);
- [order[i],order[j]]=[order[j],order[i]];
- state.layouts[round]={...current,order:order.join('')};
- const a=round+'-'+first,b=round+'-'+second;
- [state.scores[a],state.scores[b]]=[state.scores[b]??'',state.scores[a]??''];
- save();render();
-}
-function score(values,start){
- if(values.some(v=>v==null||String(v).trim()===''))return {message:'4人分の入力待ち'};
- if(values.some(v=>! /^-?[0-9]+$/.test(String(v))))return {message:'点数は半角整数で入力してください'};
- const points=values.map(Number);
- if(points.some(v=>!Number.isSafeInteger(v)||v%100))return {message:'100点単位の整数で入力してください'};
- const diff=points.reduce((a,b)=>a+b,0)-4*start;
- if(diff)return {message:'卓合計の差 '+(diff>0?'+':'')+diff.toLocaleString()+'点'};
- const rows=points.map(v=>{
- const rank=points.filter(p=>p>v).length, ties=points.filter(p=>p===v).length;
- // Units of 1/60 pt represent 100-point increments and all possible tie splits exactly.
- const base=(v/100-300)*6;
- const uma=[15,5,-5,-15].slice(rank,rank+ties).reduce((a,b)=>a+b,0)*60/ties;
- const oka=rank===0?(30000-start)*4*60/1000/ties:0;
- return {rank:rank+1,base,uma,oka,total:base+uma+oka};
- });
- return {rows,message:'集計済み'};
-}
-function fmt(n){return (n>0?'+':'')+(n/60).toLocaleString('ja-JP',{maximumFractionDigits:2})}
-function cell(row,value){row.insertCell().textContent=value}
-function groupScore(r,g){return score([...g].map(id=>state.scores[r+'-'+id]),state.start)}
-function refresh(){
- const locked=hasActiveScores();
- el('shuffle').disabled=locked;
- el('shuffleNote').textContent=locked?'点数入力済みのため、この試合はシャッフルできません。':'この試合の出場者だけを組み替えます。';
- const totals=Object.fromEntries(ids.map(id=>[id,{id,count:0,base:0,uma:0,oka:0,total:0}]));
- let complete=0, expected=0;
- for(let r=0;r<state.roundCount;r++)groups(r).forEach((g,t)=>{
- expected++;
- const result=groupScore(r,g);
- if(r===round)el('msg'+t).textContent=result.message;
- if(result.rows)complete++;
- [...g].forEach((id,i)=>{
- const s=result.rows?.[i];
- if(r===round){el('pt'+id).textContent=s?fmt(s.total):'—';el('rank'+id).textContent=s?s.rank:'—'}
- if(s){totals[id].count++;for(const field of ['base','uma','oka','total'])totals[id][field]+=s[field]}
- });
- });
- el('progress').textContent=(complete===expected?'最終結果':'暫定結果')+'　集計済み '+complete+' / '+expected+' 卓';
- const board=el('board');board.replaceChildren();
- const played=Object.values(totals).filter(p=>p.count).sort((a,b)=>b.total-a.total);
- for(const p of [...played,...Object.values(totals).filter(p=>!p.count)]){
- const tr=board.insertRow();[p.count?played.findIndex(x=>x.total===p.total)+1:'—',playerName(p.id),p.count,...['base','uma','oka','total'].map(k=>p.count?fmt(p[k]):'—'),p.count?fmt(p.total/p.count):'—'].forEach(v=>cell(tr,v));
- }
-}
-function render(){
- round=Math.min(round,state.roundCount-1);el('rounds').replaceChildren();el('tables').replaceChildren();
- for(let r=0;r<state.roundCount;r++){const b=document.createElement('button');b.textContent='第'+(r+1)+'戦';b.setAttribute('aria-pressed',r===round);b.onclick=()=>{round=state.round=r;save();render()};el('rounds').append(b)}
- const current=layout(round);
- el('tableCount').value=current.tables;
- el('removeRound').disabled=state.roundCount===1;
- const resting=[...current.order.slice(current.tables*4)].map(playerName);
- el('bench').textContent='第'+(round+1)+'戦　休み：'+(resting.join('、') || 'なし');
- groups(round).forEach((g,t)=>{
- const a=document.createElement('article');a.innerHTML='<h3>第'+(round+1)+'戦　'+(t+1)+'卓</h3><table><thead><tr><th>選手</th><th>終了時持ち点</th><th>着順</th><th>合計pt</th></tr></thead><tbody></tbody></table><p><output id="msg'+t+'"></output></p>';el('tables').append(a);
- for(const id of g){const tr=a.querySelector('tbody').insertRow();const picker=document.createElement('select');
- picker.setAttribute('aria-label',(t+1)+'卓 '+(tr.sectionRowIndex+1)+'人目の選手');
- for(const optionId of ids)picker.add(new Option(playerName(optionId),optionId));
- picker.value=id;picker.onchange=()=>exchangePlayers(id,picker.value);tr.insertCell().append(picker);
- const input=document.createElement('input');input.type='text';input.inputMode='text';input.setAttribute('aria-label',playerName(id)+'の持ち点');const k=round+'-'+id;bindTextEdit(input,state.scores,k,'第'+(round+1)+'戦 '+id+'の点数',refresh);tr.insertCell().append(input);tr.insertCell().id='rank'+id;tr.insertCell().id='pt'+id}
- });refresh();
-}
-el('addRound').onclick=()=>{
- remember('試合の追加');
- round=state.round=state.roundCount++;
- save();render();
-};
-el('removeRound').onclick=()=>{
- if(state.roundCount<=1)return;
- remember('最終戦の除外');
- state.roundCount--;
- round=state.round=Math.min(round,state.roundCount-1);
- save();render();
-};
-el('tableCount').onchange=()=>{
- const tables=Number(el('tableCount').value);
- if(tables===layout(round).tables)return;
- remember('第'+(round+1)+'戦の卓数');
- state.layouts[round]={...layout(round),tables};
- save();render();
-};
-el('start').value=state.start;
-el('start').onchange=()=>{
- const start=Number(el('start').value);
- if(start===state.start)return;
- remember('配給原点');state.start=start;save();render()
-};
-for(const id of ids){const label=document.createElement('label');label.textContent=id;const input=document.createElement('input');input.placeholder='選手名';nameFields.set(id,input);bindTextEdit(input,state.names,id,'選手名 '+id,render);label.append(input);el('names').append(label)}
-render();
-</script></html>
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>麻雀選考会｜成績集計</title>
+    <link rel="stylesheet" href="css/mahjong-score.css" />
+    <script defer src="js/scoring.js"></script>
+    <script defer src="js/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>麻雀選考会 成績集計</h1>
+      <p>最大12人・各試合2〜3卓　／　30,000点返し</p>
+    </header>
+    <main>
+      <p id="save" role="status"></p>
+      <details>
+        <summary>大会設定・選手名</summary>
+        <div class="controls">
+          <label
+            >配給原点
+            <select id="start">
+              <option value="25000">25,000点（オカ20）</option>
+              <option value="30000">30,000点（オカなし）</option>
+            </select></label
+          >
+        </div>
+        <div class="names" id="names"></div>
+      </details>
+      <h2>対局結果の入力</h2>
+      <div class="controls">
+        <button id="undo" disabled>元に戻す</button
+        ><button id="addRound">試合を追加</button
+        ><button id="removeRound">最終戦を集計対象から外す</button>
+      </div>
+      <nav id="rounds" aria-label="対局を選択"></nav>
+      <div class="controls">
+        <label
+          >この試合の卓数
+          <select id="tableCount">
+            <option value="3">3卓（12人）</option>
+            <option value="2">2卓（8人）</option>
+          </select></label
+        ><button type="button" id="shuffle">卓組みをシャッフル</button
+        ><span id="shuffleNote"></span>
+      </div>
+      <p id="bench"></p>
+      <p>選手欄で2人の席を交換できます。入力済みの持ち点は席に残ります。</p>
+      <p>
+        終局時の持ち点を100点単位で入力してください。供託は大会ルールに従って精算してください。
+      </p>
+      <div id="tables" class="grid"></div>
+      <section>
+        <h2>通算成績</h2>
+        <label
+          >選考方式
+          <select id="rankingMode">
+            <option value="equal">試合数をそろえる（合計pt順）</option>
+            <option value="average">試合数が異なる（平均pt順）</option>
+          </select></label
+        >
+        <p id="participation"></p>
+        <p id="progress"></p>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>順位</th>
+                <th>選手</th>
+                <th>半荘数</th>
+                <th>素点</th>
+                <th>順位点</th>
+                <th>オカ</th>
+                <th>合計pt</th>
+                <th>平均pt</th>
+              </tr>
+            </thead>
+            <tbody id="board"></tbody>
+          </table>
+        </div>
+      </section>
+      <details>
+        <summary>計算方法・同点の扱い</summary>
+        <p>
+          素点は（終了時持ち点 − 30,000）÷ 1,000。順位点は1着から順に
+          +15、+5、−5、−15。25,000点持ちの場合はトップにオカ20ptを加算します。
+        </p>
+        <p>
+          卓内同点は該当順位の順位点を均等に分け、同点トップはオカも均分します。端数は集計後の表示で小数第2位まで丸めます。通算同点は同順位です。同数方式は合計pt順で、全卓終了時に出場者の試合数がそろうと確定します。不同数方式は平均pt順で、表示を丸める前の値で比較します。休みの試合は出場数に含めず、平均ptは集計済みの出場試合だけで計算します。卓数や試合数を減らした場合、対象外の席の記録は保持され、元に戻すと再集計されます。
+        </p>
+      </details>
+    </main>
+  </body>
+</html>
