@@ -7,17 +7,33 @@
     <link rel="stylesheet" href="css/mahjong-score.css" />
     <script defer src="js/scoring.js"></script>
     <script defer src="js/app.js"></script>
+    <script defer src="js/results.js"></script>
   </head>
   <body>
     <header>
       <h1>麻雀選考会 成績集計</h1>
-      <p>最大12人・各試合2〜3卓　／　30,000点返し</p>
+      <p>四人麻雀　／　30,000点返し</p>
     </header>
     <main>
       <p id="save" role="status"></p>
       <details>
         <summary>大会設定・選手名</summary>
         <div class="controls">
+          <label
+            >参加人数（4〜64人）<input
+              id="playerCount"
+              type="number"
+              min="4"
+              max="64"
+          /></label>
+          <label
+            >1人あたりの目標試合数（1〜999戦）<input
+              id="targetGames"
+              type="number"
+              min="1"
+              max="999"
+              step="1"
+          /></label>
           <label
             >配給原点
             <select id="start">
@@ -26,6 +42,18 @@
             </select></label
           >
         </div>
+        <fieldset>
+          <legend>大会共通のウマ（pt）</legend>
+          <div class="controls">
+            <label>1着<input id="uma0" type="number" step="0.01" /></label>
+            <label>2着<input id="uma1" type="number" step="0.01" /></label>
+            <label>3着<input id="uma2" type="number" step="0.01" /></label>
+            <label>4着<input id="uma3" type="number" step="0.01" /></label>
+            <button id="applyUma">全卓に適用</button>
+          </div>
+          <span id="umaNote" role="status"></span>
+        </fieldset>
+        <p id="rosterNote" role="status"></p>
         <div class="names" id="names"></div>
       </details>
       <h2>対局結果の入力</h2>
@@ -38,10 +66,7 @@
       <div class="controls">
         <label
           >この試合の卓数
-          <select id="tableCount">
-            <option value="3">3卓（12人）</option>
-            <option value="2">2卓（8人）</option>
-          </select></label
+          <select id="tableCount"></select></label
         ><button type="button" id="shuffle">卓組みをシャッフル</button
         ><span id="shuffleNote"></span>
       </div>
@@ -53,6 +78,20 @@
       <div id="tables" class="grid"></div>
       <section>
         <h2>通算成績</h2>
+        <div class="controls">
+          <button id="exportJson">JSONで保存</button
+          ><button id="exportPng">順位表をPNGで保存</button>
+          <label
+            >結果を読み込む（JSON・PNG）<input
+              id="importResult"
+              type="file"
+              accept=".json,.png,application/json,image/png"
+          /></label>
+        </div>
+        <p>
+          どちらのファイルにも、再開用に選手名・卓組み・入力途中の持ち点を含みます。
+        </p>
+        <p id="fileNote" role="status"></p>
         <label
           >選考方式
           <select id="rankingMode">
@@ -61,7 +100,11 @@
           </select></label
         >
         <p id="participation"></p>
+        <p id="equalPlan"></p>
         <p id="progress"></p>
+        <h3>目標試合数に届いていない選手</h3>
+        <p id="targetSummary"></p>
+        <ul id="targetShortfalls"></ul>
         <div class="scroll">
           <table>
             <thead>
@@ -83,11 +126,11 @@
       <details>
         <summary>計算方法・同点の扱い</summary>
         <p>
-          素点は（終了時持ち点 − 30,000）÷ 1,000。順位点は1着から順に
-          +15、+5、−5、−15。25,000点持ちの場合はトップにオカ20ptを加算します。
+          素点は（終了時持ち点 − 30,000）÷
+          1,000。順位点には大会設定のウマを使います。25,000点持ちの場合はトップにオカ20ptを加算します。
         </p>
         <p>
-          卓内同点は該当順位の順位点を均等に分け、同点トップはオカも均分します。端数は集計後の表示で小数第2位まで丸めます。通算同点は同順位です。同数方式は合計pt順で、全卓終了時に出場者の試合数がそろうと確定します。不同数方式は平均pt順で、表示を丸める前の値で比較します。休みの試合は出場数に含めず、平均ptは集計済みの出場試合だけで計算します。卓数や試合数を減らした場合、対象外の席の記録は保持され、元に戻すと再集計されます。
+          卓内同点は該当順位の順位点を均等に分け、同点トップはオカも均分します。端数は集計後の表示で小数第2位まで丸めます。通算同点は同順位です。同数方式は合計pt順で、全卓終了時に登録選手全員の試合数がそろうと確定します。不同数方式は平均pt順で、表示を丸める前の値で比較します。休みの試合は出場数に含めず、平均ptは集計済みの出場試合だけで計算します。卓数や試合数を減らした場合、対象外の席の記録は保持され、元に戻すと再集計されます。
         </p>
       </details>
     </main>

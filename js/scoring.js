@@ -1,4 +1,19 @@
-function score(values, start) {
+const defaultUma = [15, 5, -5, -15];
+// Hundredths of a point divided among up to four tied players.
+const unitsPerPoint = 1200;
+function validUma(values) {
+  return (
+    Array.isArray(values) &&
+    values.length === 4 &&
+    values.every(
+      (v) =>
+        typeof v === "number" &&
+        /^-?\d+(?:\.\d{1,2})?$/.test(String(v)) &&
+        Number.isSafeInteger(Math.round(v * 100) * 48)
+    )
+  );
+}
+function score(values, start, awards = defaultUma) {
   if (values.some((v) => v == null || String(v).trim() === ""))
     return { message: "4人分の入力待ち" };
   if (values.some((v) => !/^-?[0-9]+$/.test(String(v))))
@@ -15,13 +30,13 @@ function score(values, start) {
   const rows = points.map((v) => {
     const rank = points.filter((p) => p > v).length,
       ties = points.filter((p) => p === v).length;
-    // Units of 1/60 pt represent 100-point increments and all possible tie splits exactly.
-    const base = (v / 100 - 300) * 6;
+    const base = ((v - 30000) / 100) * (unitsPerPoint / 10);
     const uma =
-      ([15, 5, -5, -15].slice(rank, rank + ties).reduce((a, b) => a + b, 0) *
-        60) /
-      ties;
-    const oka = rank === 0 ? ((30000 - start) * 4 * 60) / 1000 / ties : 0;
+      awards
+        .slice(rank, rank + ties)
+        .reduce((sum, award) => sum + Math.round(award * 100) * 12, 0) / ties;
+    const oka =
+      rank === 0 ? ((30000 - start) * 4 * unitsPerPoint) / 1000 / ties : 0;
     return { rank: rank + 1, base, uma, oka, total: base + uma + oka };
   });
   return { rows, message: "集計済み" };
@@ -29,6 +44,6 @@ function score(values, start) {
 function fmt(n) {
   return (
     (n > 0 ? "+" : "") +
-    (n / 60).toLocaleString("ja-JP", { maximumFractionDigits: 2 })
+    (n / unitsPerPoint).toLocaleString("ja-JP", { maximumFractionDigits: 2 })
   );
 }
