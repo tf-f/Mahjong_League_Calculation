@@ -11,13 +11,27 @@
   <body>
     <header>
       <h1>麻雀選考会 成績集計</h1>
-      <p>最大12人・各試合2〜3卓　／　30,000点返し</p>
+      <p>四人麻雀　／　30,000点返し</p>
     </header>
     <main>
       <p id="save" role="status"></p>
       <details>
         <summary>大会設定・選手名</summary>
         <div class="controls">
+          <label
+            >参加人数（4〜64人）<input
+              id="playerCount"
+              type="number"
+              min="4"
+              max="64"
+          /></label>
+          <label
+            >試合数（1〜999戦）<input
+              id="roundCount"
+              type="number"
+              min="1"
+              max="999"
+          /></label>
           <label
             >配給原点
             <select id="start">
@@ -26,6 +40,7 @@
             </select></label
           >
         </div>
+        <p id="rosterNote" role="status"></p>
         <div class="names" id="names"></div>
       </details>
       <h2>対局結果の入力</h2>
@@ -38,10 +53,7 @@
       <div class="controls">
         <label
           >この試合の卓数
-          <select id="tableCount">
-            <option value="3">3卓（12人）</option>
-            <option value="2">2卓（8人）</option>
-          </select></label
+          <select id="tableCount"></select></label
         ><button type="button" id="shuffle">卓組みをシャッフル</button
         ><span id="shuffleNote"></span>
       </div>
@@ -87,7 +99,7 @@
           +15、+5、−5、−15。25,000点持ちの場合はトップにオカ20ptを加算します。
         </p>
         <p>
-          卓内同点は該当順位の順位点を均等に分け、同点トップはオカも均分します。端数は集計後の表示で小数第2位まで丸めます。通算同点は同順位です。同数方式は合計pt順で、全卓終了時に出場者の試合数がそろうと確定します。不同数方式は平均pt順で、表示を丸める前の値で比較します。休みの試合は出場数に含めず、平均ptは集計済みの出場試合だけで計算します。卓数や試合数を減らした場合、対象外の席の記録は保持され、元に戻すと再集計されます。
+          卓内同点は該当順位の順位点を均等に分け、同点トップはオカも均分します。端数は集計後の表示で小数第2位まで丸めます。通算同点は同順位です。同数方式は合計pt順で、全卓終了時に登録選手全員の試合数がそろうと確定します。不同数方式は平均pt順で、表示を丸める前の値で比較します。休みの試合は出場数に含めず、平均ptは集計済みの出場試合だけで計算します。卓数や試合数を減らした場合、対象外の席の記録は保持され、元に戻すと再集計されます。
         </p>
       </details>
     </main>

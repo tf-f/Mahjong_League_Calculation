@@ -6,10 +6,16 @@ const schedule = [
   "CGILDFJBAEHK",
   "BGHLCEJADFIK",
 ];
-const ids = [..."ABCDEFGHIJKL"],
-  key = "mahjong-selection-v1";
+function playerIds(count) {
+  return Array.from({ length: count }, (_, i) =>
+    i < 26 ? String.fromCharCode(65 + i) : "P" + (i + 1)
+  );
+}
+let ids = playerIds(12);
+const key = "mahjong-selection-v1";
 const el = (id) => document.getElementById(id);
 const state = {
+  playerCount: 12,
   rankingMode: "equal",
   roundCount: 3,
   start: 25000,
@@ -20,7 +26,10 @@ const state = {
 };
 function isOrder(order) {
   return (
-    typeof order === "string" && [...order].sort().join("") === ids.join("")
+    Array.isArray(order) &&
+    order.length === ids.length &&
+    new Set(order).size === ids.length &&
+    order.every((id) => ids.includes(id))
   );
 }
 const storageUnavailable =
@@ -49,6 +58,13 @@ try {
   ) {
     throw new Error("大会データの形式が不正です");
   }
+  if (
+    Number.isInteger(saved.playerCount) &&
+    saved.playerCount >= 4 &&
+    saved.playerCount <= 64
+  )
+    state.playerCount = saved.playerCount;
+  ids = playerIds(state.playerCount);
   const count = saved.roundCount ?? saved.days;
   if (Number.isSafeInteger(count) && count > 0) state.roundCount = count;
   if (saved.rankingMode === "average") state.rankingMode = "average";
@@ -59,21 +75,25 @@ try {
     saved.round < state.roundCount
   )
     state.round = saved.round;
-  for (const id of ids) {
+  for (const id of playerIds(64)) {
     if (typeof saved.names?.[id] === "string")
       state.names[id] = saved.names[id];
   }
   for (const [r, layout] of Object.entries(saved.layouts || {})) {
+    const order =
+      typeof layout?.order === "string" ? [...layout.order] : layout?.order;
     if (
       /^(0|[1-9][0-9]*)$/.test(r) &&
-      isOrder(layout?.order) &&
-      [2, 3].includes(layout.tables)
+      isOrder(order) &&
+      Number.isInteger(layout.tables) &&
+      layout.tables >= 1 &&
+      layout.tables <= Math.floor(ids.length / 4)
     )
-      state.layouts[r] = layout;
+      state.layouts[r] = { order, tables: layout.tables };
   }
   for (const [k, value] of Object.entries(saved.scores || {})) {
     if (
-      /^[0-9]+-[A-L]$/.test(k) &&
+      /^[0-9]+-([A-Z]|P[0-9]+)$/.test(k) &&
       (typeof value === "string" || Number.isSafeInteger(value))
     )
       state.scores[k] = String(value);
@@ -103,7 +123,7 @@ try {
 }
 let round = state.round;
 const undoStack = [];
-const nameFields = new Map();
+
 function updateUndoButton() {
   const last = undoStack[undoStack.length - 1];
   el("undo").disabled = !last;
@@ -148,8 +168,8 @@ el("undo").onclick = () => {
   Object.assign(state, JSON.parse(previous.snapshot));
   round = state.round;
   el("start").value = state.start;
-  for (const [id, input] of nameFields)
-    bindTextEdit(input, state.names, id, "選手名 " + id, render);
+  ids = playerIds(state.playerCount);
+  renderNames();
   updateUndoButton();
   save();
   render();
@@ -183,13 +203,24 @@ function playerName(id) {
   return label ? id + "・" + label : id;
 }
 function layout(r) {
-  return (
-    state.layouts[r] ?? { order: schedule[r % schedule.length], tables: 3 }
-  );
+  if (state.layouts[r]) return state.layouts[r];
+  const tables = Math.floor(ids.length / 4);
+  const offset = (r * (ids.length % 4 || 1)) % ids.length;
+  const order =
+    ids.length === 12
+      ? [...schedule[r % schedule.length]]
+      : ids.slice(offset).concat(ids.slice(0, offset));
+  return { order, tables };
+}
+function tableGroups(order) {
+  const result = [];
+  for (let i = 0; i + 4 <= order.length; i += 4)
+    result.push(order.slice(i, i + 4));
+  return result;
 }
 function groups(r) {
   const { order, tables } = layout(r);
-  return order.slice(0, tables * 4).match(/.{4}/g);
+  return tableGroups(order.slice(0, tables * 4));
 }
 function hasActiveScores() {
   return groups(round).some((group) =>
@@ -197,9 +228,8 @@ function hasActiveScores() {
   );
 }
 function tableSignature(order) {
-  return order
-    .match(/.{4}/g)
-    .map((group) => [...group].sort().join(""))
+  return tableGroups(order)
+    .map((group) => [...group].sort().join(","))
     .sort()
     .join("|");
 }
@@ -207,20 +237,23 @@ el("shuffle").onclick = () => {
   if (hasActiveScores()) return;
   const current = layout(round);
   const active = current.order.slice(0, current.tables * 4);
-  const previous = tableSignature(active);
-  let next;
-  do {
-    const players = [...active];
-    for (let i = players.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [players[i], players[j]] = [players[j], players[i]];
-    }
-    next = players.join("");
-  } while (tableSignature(next) === previous);
+  const next = [...active];
+  for (let i = next.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [next[i], next[j]] = [next[j], next[i]];
+  }
+  if (current.tables === 1 && next.every((id, i) => id === active[i])) {
+    [next[0], next[1]] = [next[1], next[0]];
+  } else if (
+    current.tables > 1 &&
+    tableSignature(next) === tableSignature(active)
+  ) {
+    [next[0], next[4]] = [next[4], next[0]];
+  }
   remember("第" + (round + 1) + "戦のシャッフル");
   state.layouts[round] = {
     ...current,
-    order: next + current.order.slice(active.length),
+    order: next.concat(current.order.slice(active.length)),
   };
   save();
   render();
@@ -233,7 +266,7 @@ function exchangePlayers(first, second) {
   const i = order.indexOf(first),
     j = order.indexOf(second);
   [order[i], order[j]] = [order[j], order[i]];
-  state.layouts[round] = { ...current, order: order.join("") };
+  state.layouts[round] = { ...current, order };
   const a = round + "-" + first,
     b = round + "-" + second;
   [state.scores[a], state.scores[b]] = [
@@ -285,7 +318,7 @@ function refresh() {
       });
     });
   const equal = state.rankingMode === "equal";
-  const active = ids.filter((id) => scheduled[id] > 0);
+  const active = ids;
   const maxCount = Math.max(...active.map((id) => scheduled[id]));
   const short = active.filter((id) => scheduled[id] < maxCount);
   el("rankingMode").value = state.rankingMode;
@@ -351,7 +384,13 @@ function render() {
     el("rounds").append(b);
   }
   const current = layout(round);
+  el("playerCount").value = state.playerCount;
+  el("roundCount").value = state.roundCount;
+  el("tableCount").replaceChildren();
+  for (let t = 1; t <= Math.floor(ids.length / 4); t++)
+    el("tableCount").add(new Option(t + "卓（" + 4 * t + "人）", t));
   el("tableCount").value = current.tables;
+  el("addRound").disabled = state.roundCount >= 999;
   el("removeRound").disabled = state.roundCount === 1;
   const resting = [...current.order.slice(current.tables * 4)].map(playerName);
   el("bench").textContent =
@@ -406,17 +445,72 @@ el("rankingMode").onchange = () => {
   save();
   refresh();
 };
-el("addRound").onclick = () => {
-  remember("試合の追加");
-  round = state.round = state.roundCount++;
+function setRoundCount(count) {
+  if (
+    !Number.isSafeInteger(count) ||
+    count < 1 ||
+    count > Math.max(999, state.roundCount) ||
+    count === state.roundCount
+  ) {
+    el("roundCount").value = state.roundCount;
+    return;
+  }
+  remember("試合数の変更");
+  round = state.round =
+    count > state.roundCount ? state.roundCount : Math.min(round, count - 1);
+  state.roundCount = count;
   save();
   render();
-};
-el("removeRound").onclick = () => {
-  if (state.roundCount <= 1) return;
-  remember("最終戦の除外");
-  state.roundCount--;
-  round = state.round = Math.min(round, state.roundCount - 1);
+}
+el("addRound").onclick = () => setRoundCount(state.roundCount + 1);
+el("removeRound").onclick = () => setRoundCount(state.roundCount - 1);
+el("roundCount").onchange = () => setRoundCount(Number(el("roundCount").value));
+el("playerCount").onchange = () => {
+  const count = Number(el("playerCount").value);
+  el("rosterNote").textContent = "";
+  if (
+    !Number.isInteger(count) ||
+    count < 4 ||
+    count > 64 ||
+    count === ids.length
+  ) {
+    el("playerCount").value = ids.length;
+    return;
+  }
+  const nextIds = playerIds(count);
+  const layouts = {};
+  const rounds = new Set(Object.keys(state.layouts));
+  for (const [key, value] of Object.entries(state.scores))
+    if (value !== "") rounds.add(key.split("-")[0]);
+  for (const r of rounds) {
+    const current = layout(Number(r));
+    const order = current.order
+      .filter((id) => nextIds.includes(id))
+      .concat(nextIds.filter((id) => !ids.includes(id)));
+    // Protect partial and archived tables as well as completed ones.
+    for (const [index, group] of tableGroups(current.order).entries()) {
+      if (
+        group.some((id) => state.scores[r + "-" + id]) &&
+        !group.every((id, i) => order[4 * index + i] === id)
+      ) {
+        el("rosterNote").textContent =
+          "第" +
+          (Number(r) + 1) +
+          "戦の入力済みの卓が変わるため、人数を減らせません。";
+        el("playerCount").value = ids.length;
+        return;
+      }
+    }
+    layouts[r] = {
+      order,
+      tables: Math.min(current.tables, Math.floor(count / 4)),
+    };
+  }
+  remember("参加人数の変更");
+  state.layouts = layouts;
+  ids = nextIds;
+  state.playerCount = count;
+  renderNames();
   save();
   render();
 };
@@ -437,14 +531,17 @@ el("start").onchange = () => {
   save();
   render();
 };
-for (const id of ids) {
-  const label = document.createElement("label");
-  label.textContent = id;
-  const input = document.createElement("input");
-  input.placeholder = "選手名";
-  nameFields.set(id, input);
-  bindTextEdit(input, state.names, id, "選手名 " + id, render);
-  label.append(input);
-  el("names").append(label);
+function renderNames() {
+  el("names").replaceChildren();
+  for (const id of ids) {
+    const label = document.createElement("label");
+    label.textContent = id;
+    const input = document.createElement("input");
+    input.placeholder = "選手名";
+    bindTextEdit(input, state.names, id, "選手名 " + id, render);
+    label.append(input);
+    el("names").append(label);
+  }
 }
+renderNames();
 render();
