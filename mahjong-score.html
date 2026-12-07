@@ -26,6 +26,14 @@
               max="64"
           /></label>
           <label
+            >1人あたりの目標試合数（1〜999戦）<input
+              id="targetGames"
+              type="number"
+              min="1"
+              max="999"
+              step="1"
+          /></label>
+          <label
             >配給原点
             <select id="start">
               <option value="25000">25,000点（オカ20）</option>
@@ -68,6 +76,9 @@
         <p id="participation"></p>
         <p id="equalPlan"></p>
         <p id="progress"></p>
+        <h3>目標試合数に届いていない選手</h3>
+        <p id="targetSummary"></p>
+        <ul id="targetShortfalls"></ul>
         <div class="scroll">
           <table>
             <thead>

@@ -18,12 +18,16 @@ const state = {
   playerCount: 12,
   rankingMode: "equal",
   roundCount: 1,
+  targetGames: 1,
   start: 25000,
   names: {},
   scores: {},
   layouts: {},
   round: 0,
 };
+function validTarget(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 999;
+}
 function isOrder(order) {
   return (
     Array.isArray(order) &&
@@ -65,6 +69,7 @@ try {
   )
     state.playerCount = saved.playerCount;
   ids = playerIds(state.playerCount);
+  if (validTarget(saved.targetGames)) state.targetGames = saved.targetGames;
   const count = saved.roundCount ?? saved.days;
   if (Number.isSafeInteger(count) && count > 0) state.roundCount = count;
   if (saved.rankingMode === "average") state.rankingMode = "average";
@@ -317,6 +322,25 @@ function refresh() {
         }
       });
     });
+  const belowTarget = ids
+    .filter((id) => totals[id].count < state.targetGames)
+    .sort((a, b) => totals[a].count - totals[b].count);
+  el("targetSummary").textContent = "目標は1人" + state.targetGames + "試合。";
+  const list = el("targetShortfalls");
+  list.replaceChildren();
+  if (!belowTarget.length)
+    el("targetSummary").textContent += "全員が達成しました。";
+  for (const id of belowTarget) {
+    const item = document.createElement("li");
+    item.textContent =
+      playerName(id) +
+      "　あと" +
+      (state.targetGames - totals[id].count) +
+      "試合（集計済み " +
+      totals[id].count +
+      "試合）";
+    list.append(item);
+  }
   const equal = state.rankingMode === "equal";
   const active = ids;
   const maxCount = Math.max(...active.map((id) => scheduled[id]));
@@ -404,6 +428,7 @@ function render() {
   }
   const current = layout(round);
   el("playerCount").value = state.playerCount;
+  el("targetGames").value = state.targetGames;
   el("tableCount").replaceChildren();
   for (let t = 1; t <= Math.floor(ids.length / 4); t++)
     el("tableCount").add(new Option(t + "卓（" + 4 * t + "人）", t));
@@ -618,6 +643,16 @@ el("removeRound").onclick = () => {
   round = state.round = Math.min(round, last - 1);
   save();
   render();
+};
+el("targetGames").onchange = () => {
+  const target = Number(el("targetGames").value);
+  if (validTarget(target) && target !== state.targetGames) {
+    remember("目標試合数");
+    state.targetGames = target;
+    save();
+    refresh();
+  }
+  el("targetGames").value = state.targetGames;
 };
 el("playerCount").onchange = () => {
   const count = Number(el("playerCount").value);

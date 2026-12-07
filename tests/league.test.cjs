@@ -193,6 +193,44 @@ test("league sizes, scoring, standings, changes and persistence", () => {
   });
   check(el("board").rows[0].cells[6].textContent === "+45", "standings");
   check(el("progress").textContent.includes("暫定"), "unplayed registrant");
+  const missing = () =>
+    el("targetShortfalls").children.map((row) => row.textContent);
+  check(
+    missing().length === 1 && missing()[0].startsWith("E　あと1試合"),
+    "bench shortfall"
+  );
+  const order = w.groups(0).flat().join(",");
+  const standings = el("board")
+    .rows.map((row) => row.cells[6].textContent)
+    .join(",");
+  change("targetGames", 999);
+  check(
+    missing().length === 5 &&
+      missing()[0].includes("あと999試合") &&
+      missing()[1].includes("あと998試合"),
+    "rank deficits by completed games"
+  );
+  for (const invalid of [0, 1000, 2.5, ""]) change("targetGames", invalid);
+  load();
+  check(
+    Number(el("targetGames").value) === 999 &&
+      w.groups(0).flat().join(",") === order &&
+      el("rounds").children.length === 1 &&
+      el("board")
+        .rows.map((row) => row.cells[6].textContent)
+        .join(",") === standings,
+    "target persists independently of inputs and rankings"
+  );
+  el("addRound").onclick();
+  check(missing()[0].includes("あと999試合"), "scheduled games do not count");
+  el("undo").onclick();
+  change("targetGames", 1);
+  change("targetGames", 2);
+  el("undo").onclick();
+  check(
+    missing().length === 1 && Number(el("targetGames").value) === 1,
+    "undo target"
+  );
   change("rankingMode", "average");
   check(el("progress").textContent.includes("最終"), "average standings");
   change("playerCount", 13);
