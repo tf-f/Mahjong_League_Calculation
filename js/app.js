@@ -17,7 +17,7 @@ const el = (id) => document.getElementById(id);
 const state = {
   playerCount: 12,
   rankingMode: "equal",
-  roundCount: 3,
+  roundCount: 1,
   start: 25000,
   names: {},
   scores: {},
@@ -336,6 +336,25 @@ function refresh() {
       : equal
       ? "出場予定は" + active.length + "人、各" + maxCount + "試合です。"
       : "出場者を平均pt順に表示します。未出場の選手は順位対象外です。";
+  const plan = equalPlan(scheduled);
+  if (plan?.rounds) {
+    const parts = [];
+    if (plan.largeRounds)
+      parts.push(plan.small + 1 + "卓で" + plan.largeRounds + "戦");
+    parts.push(plan.small + "卓で" + (plan.rounds - plan.largeRounds) + "戦");
+    el("equalPlan").textContent =
+      "全員を" +
+      plan.target +
+      "試合にそろえるには最少であと" +
+      plan.rounds +
+      "戦（" +
+      parts.join("、") +
+      "）。新しい試合には出場予定数が少ない選手を優先します。";
+  } else {
+    el("equalPlan").textContent = plan
+      ? "出場予定数は全員同じです（追加0戦）。"
+      : "現在の人数では出場予定数をそろえられません。";
+  }
   el("progress").textContent =
     (complete === expected && (!equal || short.length === 0)
       ? "最終結果"
@@ -385,12 +404,10 @@ function render() {
   }
   const current = layout(round);
   el("playerCount").value = state.playerCount;
-  el("roundCount").value = state.roundCount;
   el("tableCount").replaceChildren();
   for (let t = 1; t <= Math.floor(ids.length / 4); t++)
     el("tableCount").add(new Option(t + "卓（" + 4 * t + "人）", t));
   el("tableCount").value = current.tables;
-  el("addRound").disabled = state.roundCount >= 999;
   el("removeRound").disabled = state.roundCount === 1;
   const resting = [...current.order.slice(current.tables * 4)].map(playerName);
   el("bench").textContent =
@@ -445,26 +462,163 @@ el("rankingMode").onchange = () => {
   save();
   refresh();
 };
-function setRoundCount(count) {
-  if (
-    !Number.isSafeInteger(count) ||
-    count < 1 ||
-    count > Math.max(999, state.roundCount) ||
-    count === state.roundCount
-  ) {
-    el("roundCount").value = state.roundCount;
-    return;
+function appearances(before) {
+  const counts = Object.fromEntries(ids.map((id) => [id, 0]));
+  for (let r = 0; r < before; r++)
+    for (const id of groups(r).flat()) counts[id]++;
+  return counts;
+}
+
+// For a fixed target, required appearances are row degrees; round sizes are
+// column degrees. Balanced table counts maximize the feasible degree sequences.
+function equalPlan(counts) {
+  const played = Object.values(counts).sort((a, b) => a - b);
+  const n = played.length,
+    min = played[0],
+    max = played[n - 1];
+  if (min === max) return { rounds: 0 };
+  if (n === 4) return null;
+  const total = played.reduce((a, b) => a + b, 0);
+  const capacity = 4 * Math.floor(n / 4);
+  // Each missing appearance needs three other people in its round.
+  let target = Math.max(max, Math.ceil((total - 4 * min) / (n - 4)));
+  let best = null;
+  for (; ; target++) {
+    const seats = n * target - total;
+    const lower = Math.max(target - min, Math.ceil(seats / capacity));
+    if (best && lower >= best.rounds) return best;
+    if (seats % 4) continue;
+    const tables = seats / 4;
+    for (
+      let rounds = lower;
+      rounds <= Math.min(tables, best ? best.rounds - 1 : tables);
+      rounds++
+    ) {
+      const small = Math.floor(tables / rounds),
+        largeRounds = tables % rounds;
+      // Gale–Ryser criterion: the k largest deficits must fit across these rounds.
+      let demand = 0;
+      const fits = played.every((value, i) => {
+        demand += target - value;
+        const k = i + 1;
+        return (
+          demand <=
+          (rounds - largeRounds) * Math.min(k, 4 * small) +
+            largeRounds * Math.min(k, 4 * (small + 1))
+        );
+      });
+      if (fits) {
+        best = { rounds, small, largeRounds, target };
+        break;
+      }
+    }
   }
-  remember("試合数の変更");
-  round = state.round =
-    count > state.roundCount ? state.roundCount : Math.min(round, count - 1);
-  state.roundCount = count;
+}
+function shuffled(values) {
+  const result = [...values];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+function pairKey(a, b) {
+  return a < b ? a + "," + b : b + "," + a;
+}
+function newLayout(r) {
+  const counts = appearances(r);
+  const plan = equalPlan(counts);
+  const tables = plan?.rounds
+    ? plan.small + Number(plan.largeRounds > 0)
+    : layout(r - 1).tables;
+  // Highest remaining deficits first realizes the suggested attendance plan.
+  const seats = tables * 4;
+  const history = new Map(),
+    pastTables = new Set();
+  for (let i = 0; i < r; i++)
+    for (const group of groups(i)) {
+      pastTables.add([...group].sort().join(","));
+      group.forEach((a, j) =>
+        group.slice(j + 1).forEach((b) => {
+          const key = pairKey(a, b);
+          history.set(key, (history.get(key) || 0) + 1);
+        })
+      );
+    }
+  let best, bestCost;
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const roster = shuffled(ids).sort((a, b) => counts[a] - counts[b]);
+    const pool = shuffled(roster.slice(0, seats)),
+      order = [];
+    let repeatedTables = 0,
+      repeatedPairs = 0,
+      meetings = 0;
+    while (pool.length) {
+      const group = [pool.pop()];
+      while (group.length < 4) {
+        let index = 0,
+          lowest;
+        for (let j = 0; j < pool.length; j++) {
+          const hits = group.map(
+            (id) => history.get(pairKey(id, pool[j])) || 0
+          );
+          const sameTable =
+            group.length === 3 &&
+            pastTables.has([...group, pool[j]].sort().join(","));
+          const cost = [
+            Number(sameTable),
+            hits.filter(Boolean).length,
+            hits.reduce((a, b) => a + b, 0),
+          ];
+          if (!lowest || lessCost(cost, lowest)) {
+            index = j;
+            lowest = cost;
+          }
+        }
+        repeatedTables += lowest[0];
+        repeatedPairs += lowest[1];
+        meetings += lowest[2];
+        group.push(pool.splice(index, 1)[0]);
+      }
+      order.push(...group);
+    }
+    const cost = [repeatedTables, repeatedPairs, meetings];
+    if (!best || lessCost(cost, bestCost)) {
+      best = order.concat(roster.slice(seats));
+      bestCost = cost;
+    }
+    if (cost.every((v) => v === 0)) break;
+  }
+  return { tables, order: best };
+}
+function lessCost(a, b) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+el("addRound").onclick = () => {
+  remember("試合の追加");
+  const r = state.roundCount;
+  if (!state.layouts[r]) {
+    const hasSavedPoints = Object.keys(state.scores).some(
+      (key) => key.startsWith(r + "-") && state.scores[key] !== ""
+    );
+    state.layouts[r] = hasSavedPoints ? layout(r) : newLayout(r);
+  }
+  state.roundCount++;
+  round = state.round = r;
   save();
   render();
-}
-el("addRound").onclick = () => setRoundCount(state.roundCount + 1);
-el("removeRound").onclick = () => setRoundCount(state.roundCount - 1);
-el("roundCount").onchange = () => setRoundCount(Number(el("roundCount").value));
+};
+el("removeRound").onclick = () => {
+  if (state.roundCount <= 1) return;
+  remember("最終戦の除外");
+  const last = state.roundCount - 1;
+  state.layouts[last] = layout(last);
+  state.roundCount--;
+  round = state.round = Math.min(round, last - 1);
+  save();
+  render();
+};
 el("playerCount").onchange = () => {
   const count = Number(el("playerCount").value);
   el("rosterNote").textContent = "";

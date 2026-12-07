@@ -95,8 +95,57 @@ test("league sizes, scoring, standings, changes and persistence", () => {
       "bench rotation " + n
     );
   }
+  // Confirm the displayed minimum is actually achieved by repeated additions.
+  for (const [n, expectedRounds] of [
+    [5, 4],
+    [6, 2],
+    [7, 6],
+    [9, 4],
+    [10, 2],
+    [11, 5],
+    [13, 4],
+    [15, 4],
+    [17, 4],
+  ]) {
+    storage.clear();
+    load();
+    change("playerCount", n);
+    const plan = w.equalPlan(w.appearances(1));
+    check(plan.rounds === expectedRounds, "minimum rounds " + n);
+    for (let i = 0; i < plan.rounds; i++) el("addRound").onclick();
+    check(
+      new Set(Object.values(w.appearances(1 + plan.rounds))).size === 1,
+      "realize plan " + n
+    );
+  }
+  storage.clear();
+  load();
+  change("playerCount", 16);
+  el("addRound").onclick();
+  for (const group of w.groups(1))
+    for (const previous of w.groups(0))
+      check(
+        group.filter((id) => previous.includes(id)).length <= 1,
+        "all opponents new"
+      );
+  storage.clear();
+  load();
+  change("playerCount", 12);
+  change("tableCount", 2);
+  check(
+    w.equalPlan(w.appearances(1)).rounds === 1,
+    "one table catches up four players"
+  );
+  el("addRound").onclick();
+  check(
+    w.groups(1).length === 1 && !w.equalPlan(w.appearances(2)).rounds,
+    "balanced in two rounds"
+  );
+  storage.clear();
+  load();
   change("playerCount", 12);
   for (let r = 0; r < 3; r++) {
+    if (r) el("addRound").onclick();
     el("rounds").children[r].onclick();
     change("tableCount", r === 0 ? 3 : 2);
     el("tables")
@@ -122,9 +171,11 @@ test("league sizes, scoring, standings, changes and persistence", () => {
     lastAverage = avg;
   }
   check(games === 28, "only active seats counted");
-  change("roundCount", 1);
+  el("removeRound").onclick();
+  el("removeRound").onclick();
   check(el("progress").textContent.includes("3 / 3"), "exclude rounds");
-  change("roundCount", 3);
+  el("addRound").onclick();
+  el("addRound").onclick();
   check(
     el("progress").textContent.includes("7 / 7"),
     "restore archived scores"
@@ -132,7 +183,7 @@ test("league sizes, scoring, standings, changes and persistence", () => {
   storage.clear();
   load();
   change("playerCount", 5);
-  change("roundCount", 1);
+  check(el("rounds").children.length === 1, "single initial round");
   el("shuffle").onclick();
   check(new Set(w.groups(0).flat()).size === 4, "one table shuffle");
   const inputs = el("tables").descendants("input");
@@ -145,12 +196,12 @@ test("league sizes, scoring, standings, changes and persistence", () => {
   change("rankingMode", "average");
   check(el("progress").textContent.includes("最終"), "average standings");
   change("playerCount", 13);
-  change("roundCount", 10);
-  check(el("rounds").children.length === 10, "bulk increase");
-  change("roundCount", 1);
+  el("addRound").onclick();
+  check(el("rounds").children.length === 2, "append round");
+  el("removeRound").onclick();
   check(el("board").rows[0].cells[6].textContent === "+45", "preserve points");
   el("undo").onclick();
-  check(el("rounds").children.length === 10, "undo");
+  check(el("rounds").children.length === 2, "undo");
   const key = "mahjong-selection-v1";
   storage.set(
     key,
