@@ -45,7 +45,7 @@ class Element {
     );
   }
 }
-test("league sizes, scoring, standings, changes and persistence", () => {
+test("league sizes, scoring, standings, changes and persistence", async () => {
   let w, elements;
   const storage = new Map();
   const el = (id) => {
@@ -60,13 +60,17 @@ test("league sizes, scoring, standings, changes and persistence", () => {
         createElement: (tag) => new Element(tag),
       },
       Option: Element,
+      Blob,
+      TextDecoder,
+      TextEncoder,
+      window: { confirm: () => true },
       localStorage: {
         getItem: (key) => storage.get(key) ?? null,
         setItem: (key, value) => storage.set(key, value),
         removeItem: (key) => storage.delete(key),
       },
     });
-    for (const name of ["scoring.js", "app.js"])
+    for (const name of ["scoring.js", "app.js", "results.js"])
       vm.runInContext(readFileSync(join(__dirname, "../js", name), "utf8"), w);
   }
   load();
@@ -271,7 +275,7 @@ test("league sizes, scoring, standings, changes and persistence", () => {
   ]) {
     const rows = w.score(points, start).rows;
     check(
-      rows.every((p, i) => p.total === Math.round(expected[i] * 60)),
+      rows.every((p, i) => p.total === Math.round(expected[i] * 1200)),
       "points " + points
     );
     check(rows.reduce((sum, p) => sum + p.total, 0) === 0, "zero sum");
@@ -281,4 +285,71 @@ test("league sizes, scoring, standings, changes and persistence", () => {
     "invalid table total"
   );
   check(!w.score([40000, 30000, 20000, ""], 25000).rows, "incomplete table");
+  const awards = [30.25, 10, -10, -30.25];
+  awards.forEach((v, i) => (el("uma" + i).value = v));
+  el("applyUma").onclick();
+  check(
+    el("board").rows[0].cells[6].textContent === "+60.25",
+    "custom uma recalculates played table"
+  );
+  load();
+  check(
+    el("board").rows[0].cells[6].textContent === "+60.25",
+    "custom uma persists"
+  );
+  const tie = w.score([30000, 30000, 30000, 10000], 25000, awards).rows;
+  check(
+    tie[0].uma === 12100 &&
+      tie[0].uma === tie[2].uma &&
+      tie.reduce((s, p) => s + p.total, 0) === 0,
+    "split fractional uma exactly"
+  );
+  el("rounds").children[1].onclick();
+  const pending = el("tables").descendants("input")[0];
+  pending.value = "31400";
+  pending.oninput();
+  const report = w.resultSnapshot(),
+    json = JSON.stringify(report);
+  check(report.standings[0].total === 60.25, "exported standings");
+  const tinyPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5ioAAAAASUVORK5CYII=",
+    "base64"
+  );
+  const pngBlob = w.packPng(tinyPng, json);
+  const restore = (file) =>
+    el("importResult").onchange({ target: { files: [file] } });
+  for (const blob of [new Blob([json]), pngBlob]) {
+    change("targetGames", 985);
+    await restore(blob);
+    check(
+      el("fileNote").textContent === "大会を読み込みました。",
+      "import succeeds"
+    );
+    check(
+      JSON.stringify(w.resultSnapshot().tournament) ===
+        JSON.stringify(report.tournament),
+      "restore pending scores, layouts and settings"
+    );
+    check(
+      el("board").rows[0].cells[6].textContent === "+60.25",
+      "import recalculates standings"
+    );
+    el("undo").onclick();
+    check(Number(el("targetGames").value) === 985, "undo import");
+  }
+  const before = JSON.stringify(w.resultSnapshot().tournament);
+  const invalid = JSON.parse(json);
+  invalid.tournament.layouts[0].order[0] = "invalid";
+  for (const blob of [
+    new Blob([JSON.stringify(invalid)]),
+    new Blob([tinyPng]),
+    new Blob(["invalid json"]),
+  ]) {
+    await restore(blob);
+    check(
+      el("fileNote").textContent.includes("失敗") &&
+        JSON.stringify(w.resultSnapshot().tournament) === before,
+      "refuse invalid import"
+    );
+  }
 });

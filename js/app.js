@@ -19,6 +19,7 @@ const state = {
   rankingMode: "equal",
   roundCount: 1,
   targetGames: 1,
+  uma: [...defaultUma],
   start: 25000,
   names: {},
   scores: {},
@@ -69,6 +70,7 @@ try {
   )
     state.playerCount = saved.playerCount;
   ids = playerIds(state.playerCount);
+  if (validUma(saved.uma)) state.uma = saved.uma;
   if (validTarget(saved.targetGames)) state.targetGames = saved.targetGames;
   const count = saved.roundCount ?? saved.days;
   if (Number.isSafeInteger(count) && count > 0) state.roundCount = count;
@@ -127,6 +129,7 @@ try {
     : storageUnavailable;
 }
 let round = state.round;
+let standings = [];
 const undoStack = [];
 
 function updateUndoButton() {
@@ -174,6 +177,7 @@ el("undo").onclick = () => {
   round = state.round;
   el("start").value = state.start;
   ids = playerIds(state.playerCount);
+  showUma();
   renderNames();
   updateUndoButton();
   save();
@@ -287,7 +291,8 @@ function cell(row, value) {
 function groupScore(r, g) {
   return score(
     [...g].map((id) => state.scores[r + "-" + id]),
-    state.start
+    state.start,
+    state.uma
   );
 }
 function refresh() {
@@ -395,13 +400,16 @@ function refresh() {
   const played = Object.values(totals)
     .filter((p) => p.count)
     .sort(compare);
-  for (const p of [
-    ...played,
-    ...Object.values(totals).filter((p) => !p.count),
-  ]) {
+  standings = [...played, ...Object.values(totals).filter((p) => !p.count)].map(
+    (p) => ({
+      ...p,
+      rank: p.count ? played.findIndex((x) => compare(x, p) === 0) + 1 : null,
+    })
+  );
+  for (const p of standings) {
     const tr = board.insertRow();
     [
-      p.count ? played.findIndex((x) => compare(x, p) === 0) + 1 : "—",
+      p.rank ?? "—",
       playerName(p.id),
       p.count,
       ...["base", "uma", "oka", "total"].map((k) =>
@@ -732,5 +740,28 @@ function renderNames() {
     el("names").append(label);
   }
 }
+function showUma() {
+  state.uma.forEach((value, i) => (el("uma" + i).value = value));
+  el("umaNote").textContent = "";
+}
+el("applyUma").onclick = () => {
+  const values = state.uma.map((_, i) => {
+    const raw = String(el("uma" + i).value).trim();
+    return raw ? Number(raw) : NaN;
+  });
+  if (!validUma(values)) {
+    el("umaNote").textContent =
+      "4つの順位点を小数第2位までの数値で入力してください。";
+    return;
+  }
+  if (values.some((v, i) => v !== state.uma[i])) {
+    remember("大会のウマ");
+    state.uma = values;
+    save();
+    refresh();
+  }
+  el("umaNote").textContent = "全卓に適用しました。";
+};
+showUma();
 renderNames();
 render();
