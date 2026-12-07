@@ -81,6 +81,44 @@ test("league sizes, scoring, standings, changes and persistence", async () => {
     el(id).value = String(value);
     el(id).onchange();
   }
+  change("targetGames", 3);
+  change("tableCount", 2);
+  const scheduledText = () => el("participation").textContent;
+  check(
+    scheduledText().includes("A（予定1試合・あと2試合）") &&
+      scheduledText().includes("L（予定0試合・あと3試合）"),
+    "target shortfall follows assigned seats"
+  );
+  const planned = scheduledText();
+  el("tables")
+    .descendants("input")
+    .slice(0, 4)
+    .forEach((input, i) => {
+      input.value = String([40000, 30000, 20000, 10000][i]);
+      input.oninput();
+    });
+  check(
+    scheduledText() === planned,
+    "entering scores leaves planned shortfalls unchanged"
+  );
+  change("rankingMode", "average");
+  check(scheduledText() === planned, "same scheduled target in average mode");
+  change("targetGames", 1);
+  check(
+    !scheduledText().includes("A（") &&
+      scheduledText().includes("L（予定0試合・あと1試合）"),
+    "only players short of configured target"
+  );
+  change("tableCount", 3);
+  check(scheduledText().includes("全員に目標以上"), "all assigned");
+  change("targetGames", 2);
+  check(
+    scheduledText().includes("A（予定1試合・あと1試合）") &&
+      scheduledText().includes("L（予定1試合・あと1試合）"),
+    "equal counts below target"
+  );
+  storage.clear();
+  load();
   for (let n = 4; n <= 64; n++) {
     change("playerCount", n);
     check(el("names").children.length === n, "names " + n);

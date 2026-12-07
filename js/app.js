@@ -347,24 +347,29 @@ function refresh() {
     list.append(item);
   }
   const equal = state.rankingMode === "equal";
-  const active = ids;
-  const maxCount = Math.max(...active.map((id) => scheduled[id]));
-  const short = active.filter((id) => scheduled[id] < maxCount);
+  const sameScheduledCount = ids.every(
+    (id) => scheduled[id] === scheduled[ids[0]]
+  );
+  const missingSeats = ids
+    .filter((id) => scheduled[id] < state.targetGames)
+    .sort((a, b) => scheduled[a] - scheduled[b]);
   el("rankingMode").value = state.rankingMode;
+  const scheduleGoal = "出場予定（目標は1人" + state.targetGames + "試合）：";
   el("participation").textContent =
-    equal && short.length
-      ? "現在の卓組みでは出場予定数がそろいません。最多の" +
-        maxCount +
-        "試合まで " +
-        short
+    scheduleGoal +
+    (missingSeats.length
+      ? missingSeats
           .map(
             (id) =>
-              playerName(id) + "（あと" + (maxCount - scheduled[id]) + "試合）"
+              playerName(id) +
+              "（予定" +
+              scheduled[id] +
+              "試合・あと" +
+              (state.targetGames - scheduled[id]) +
+              "試合）"
           )
           .join("、")
-      : equal
-      ? "出場予定は" + active.length + "人、各" + maxCount + "試合です。"
-      : "出場者を平均pt順に表示します。未出場の選手は順位対象外です。";
+      : "全員に目標以上の試合が割り当てられています。");
   const plan = equalPlan(scheduled);
   if (plan?.rounds) {
     const parts = [];
@@ -372,7 +377,7 @@ function refresh() {
       parts.push(plan.small + 1 + "卓で" + plan.largeRounds + "戦");
     parts.push(plan.small + "卓で" + (plan.rounds - plan.largeRounds) + "戦");
     el("equalPlan").textContent =
-      "全員を" +
+      "出場回数を均等にする場合、全員を" +
       plan.target +
       "試合にそろえるには最少であと" +
       plan.rounds +
@@ -381,11 +386,11 @@ function refresh() {
       "）。新しい試合には出場予定数が少ない選手を優先します。";
   } else {
     el("equalPlan").textContent = plan
-      ? "出場予定数は全員同じです（追加0戦）。"
+      ? ""
       : "現在の人数では出場予定数をそろえられません。";
   }
   el("progress").textContent =
-    (complete === expected && (!equal || short.length === 0)
+    (complete === expected && (!equal || sameScheduledCount)
       ? "最終結果"
       : "暫定結果") +
     "　集計済み " +
